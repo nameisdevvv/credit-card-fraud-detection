@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Confirm Your Transaction</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"/>
+
+    <style>
+        :root {
+            --primary-color: #4A90E2; --success-color: #28a745; --danger-color: #dc3545;
+            --dark-color: #343a40; --light-bg: #f4f7f9; --card-bg: #ffffff;
+            --text-dark: #212529; --text-light: #6c757d; --border-color: #e9ecef;
+            --shadow: 0 10px 30px rgba(0, 0, 0, 0.07); --font-family: 'Poppins', sans-serif;
+        }
+        body {
+            font-family: var(--font-family); background-color: var(--light-bg); color: var(--text-dark);
+            margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh;
+        }
+        .main-container { width: 100%; display: flex; justify-content: center; }
+        .confirm-card {
+            background: var(--card-bg); padding: 40px; border-radius: 16px;
+            box-shadow: var(--shadow); width: 100%; max-width: 500px;
+            border-top: 5px solid var(--primary-color); text-align: center;
+        }
+        .icon-header { font-size: 3rem; color: var(--primary-color); margin-bottom: 20px; }
+        h2 { margin: 0 0 10px 0; }
+        .lead { color: var(--text-light); margin-bottom: 30px; }
+        .transaction-details {
+            background-color: var(--light-bg); padding: 20px; border-radius: 8px;
+            margin-bottom: 30px; text-align: left;
+        }
+        .detail-item {
+            display: flex; justify-content: space-between; padding: 10px 0;
+            border-bottom: 1px solid var(--border-color);
+        }
+        .detail-item:last-child { border-bottom: none; }
+        .detail-item span { font-weight: 500; }
+        .detail-item strong { color: var(--text-dark); }
+        .amount-display { font-size: 1.5em; font-weight: 700; color: var(--text-dark); }
+        .button-group { display: flex; flex-direction: column; gap: 15px; margin-top: 20px; }
+        .btn {
+            width: 100%; padding: 14px; border: none; border-radius: 8px; color: #fff;
+            font-size: 16px; font-weight: 600; cursor: pointer; transition: all 0.3s;
+            display: flex; justify-content: center; align-items: center; gap: 10px;
+        }
+        .btn:hover { transform: translateY(-2px); box-shadow: 0 4px 15px rgba(0,0,0,0.15); }
+        .btn:disabled { background-color: #ccc; cursor: not-allowed; transform: none; box-shadow: none; }
+        .btn-yes { background-color: var(--success-color); }
+        .btn-no { background-color: var(--danger-color); }
+        .btn-block { background-color: var(--dark-color); }
+        .message-area { margin-top: 20px; font-weight: 500; padding: 15px; border-radius: 8px; }
+        .message-success { background-color: rgba(40, 167, 69, 0.1); color: var(--success-color); }
+        .message-error { background-color: rgba(220, 53, 69, 0.1); color: var(--danger-color); }
+    </style>
+</head>
+<body>
+    <div class="main-container">
+        <div class="confirm-card">
+            <div class="icon-header"><i class="fas fa-user-shield"></i></div>
+            <h2>Confirm Your Transaction</h2>
+            <p class="lead">Please review the details below and respond.</p>
+            
+            <div class="transaction-details" id="details-container">
+                <div class="detail-item">
+                    <span>Amount</span>
+                    <strong class="amount-display" id="tx-amount">₹0.00</strong>
+                </div>
+                <div class="detail-item">
+                    <span>Card</span>
+                    <strong id="tx-card">•••• •••• •••• ••••</strong>
+                </div>
+                <div class="detail-item">
+                    <span>Transaction ID</span>
+                    <strong id="tx-id" style="font-family: monospace;">-</strong>
+                </div>
+            </div>
+
+            <div class="button-group" id="action-buttons">
+                <button id="yesBtn" class="btn btn-yes"><i class="fas fa-check-circle"></i> Yes, Approve</button>
+                <button id="noBtn" class="btn btn-no"><i class="fas fa-times-circle"></i> No, Cancel</button>
+                <button id="blockBtn" class="btn btn-block"><i class="fas fa-ban"></i> No & Block This Card</button>
+            </div>
+
+            <div id="message-area"></div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // --- CONFIGURATION: Enter Your HiveMQ Details Here ---
+            const MQTT_HOST = 'e794e66b66a74056a2d71ce1f6d4a11d.s1.eu.hivemq.cloud'; // ENTER YOUR HOSTNAME
+            const MQTT_PORT = 8884; // Use 8884 for browsers (WebSockets)
+            const MQTT_USERNAME = 'admin'; // ENTER YOUR USERNAME
+            const MQTT_PASSWORD = 'Pass@123'; // ENTER YOUR PASSWORD
+            const MQTT_CONFIRM_TOPIC = "transactions/confirmations";
+            // ----------------------------------------------------
+
+            const params = new URLSearchParams(window.location.search);
+            const tx_id = params.get('tx');
+            const amount = params.get('amount');
+            const card = params.get('card');
+
+            const messageArea = document.getElementById('message-area');
+
+            if (!tx_id || !amount || !card) {
+                messageArea.className = 'message-area message-error';
+                messageArea.innerHTML = 'Error: Incomplete transaction details in URL.';
+                document.querySelectorAll('.btn').forEach(btn => btn.disabled = true);
+                return;
+            }
+
+            // Display details on the page
+            document.getElementById('tx-amount').textContent = `₹${parseFloat(amount).toFixed(2)}`;
+            document.getElementById('tx-card').textContent = card;
+            document.getElementById('tx-id').textContent = tx_id;
+
+            function sendConfirmation(action) {
+                document.querySelectorAll('.btn').forEach(btn => btn.disabled = true);
+                
+                const client = mqtt.connect(`wss://${MQTT_HOST}:${MQTT_PORT}/mqtt`, {
+                    username: MQTT_USERNAME,
+                    password: MQTT_PASSWORD
+                });
+
+                client.on('connect', () => {
+                    console.log('Connected to HiveMQ!');
+                    const payload = JSON.stringify({ tx_id: tx_id, action: action });
+                    
+                    client.publish(MQTT_CONFIRM_TOPIC, payload, (err) => {
+                        if (err) {
+                            console.error('Publish error:', err);
+                            messageArea.className = 'message-area message-error';
+                            messageArea.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Oops! Something went wrong.`;
+                            document.querySelectorAll('.btn').forEach(btn => btn.disabled = false);
+                        } else {
+                            console.log('Confirmation sent!');
+                            messageArea.className = 'message-area message-success';
+                            messageArea.innerHTML = `<i class="fas fa-check-circle"></i> Thank you! Your response is recorded.`;
+                        }
+                        client.end(); // Disconnect after publishing
+                    });
+                });
+
+                client.on('error', (err) => {
+                    console.error('Connection error:', err);
+                    messageArea.className = 'message-area message-error';
+                    messageArea.innerHTML = `<i class="fas fa-exclamation-triangle"></i> Could not connect to the server.`;
+                    document.querySelectorAll('.btn').forEach(btn => btn.disabled = false);
+                    client.end();
+                });
+            }
+
+            document.getElementById('yesBtn').addEventListener('click', () => sendConfirmation('YES'));
+            document.getElementById('noBtn').addEventListener('click', () => sendConfirmation('NO'));
+            document.getElementById('blockBtn').addEventListener('click', () => sendConfirmation('BLOCK'));
+        });
+    </script>
+</body>
+</html>
